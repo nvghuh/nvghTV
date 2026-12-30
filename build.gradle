@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' version '8.13.0' }
+android {
+    namespace 'tv.nvgh'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'tv.nvgh'
+        minSdk 23
+        targetSdk 35
+        versionCode 10000
+        versionName '1.0.0'
+    }
+    if (providers.gradleProperty("personal").orNull == "true") {
+        sourceSets.debug.assets.srcDir 'private/assets'
+    }
+    packaging { jniLibs.useLegacyPackaging = true }
+}

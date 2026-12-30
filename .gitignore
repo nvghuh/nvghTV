@@ -1,0 +1,16 @@
+build/
+.gradle/
+.idea/
+local.properties
+private/
+*.keystore
+*.jks
+*.apk*
+*.zip
+*.p12
+*.pass
+*.pem
+*.key
+*.properties
+*.idsig
+src/main/jniLibs/
