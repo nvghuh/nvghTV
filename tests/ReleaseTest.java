@@ -26,6 +26,8 @@ public class ReleaseTest {
                 .put("tag_name","v1.1.2").put("assets",new JSONArray().put(file));
         Release next=Release.parse(json,10000);
         assert next.code==10102 && next.version.equals("1.1.2");
+        for(int installed:new int[]{10099,10100,10101})
+            assert Release.parse(json,installed).code==10102;
         assert Release.parse(json,10102)==null && Release.parse(json,20100)==null;
         // RC must follow the published version and still accept the stable update.
         for(int installed:new int[]{10000,10099}){

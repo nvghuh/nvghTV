@@ -5,7 +5,6 @@ import android.content.pm.*;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import android.view.View;
 import android.widget.*;
 import java.io.*;
 import java.util.Arrays;
@@ -14,17 +13,17 @@ import static android.content.pm.PackageManager.*;
 
 final class Updater {
     // Bind updates to the installed build, even if its local settings change.
-    private static final boolean PUBLIC_UPDATES=BuildConfig.NVGH_WRAP_KEY.isEmpty();
+    private static final boolean PUBLIC_BUILD=BuildConfig.NVGH_WRAP_KEY.isEmpty();
     private final Main a;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final int current;
     final String version;
     private TextView status, action;
     private int percent;
-    private ProgressBar progress;
     private boolean busy, destroyed, downloaded, awaitingPermission;
     private Release latest;
-    private String message="Проверить наличие новой версии на GitHub";
+    private String message=PUBLIC_BUILD ? "Проверить наличие новой версии на GitHub" :
+            "Можно проверить версию на GitHub. Сборка Friends обновляется вручную.";
 
     Updater(Main a) {
         this.a=a;
@@ -38,10 +37,10 @@ final class Updater {
 
     boolean available(){return latest!=null;}
 
-    void detach(){status=action=null;progress=null;}
+    void detach(){status=action=null;}
 
     void onHome() {
-        if(!PUBLIC_UPDATES)return;
+        if(!PUBLIC_BUILD)return;
         long age=System.currentTimeMillis()-a.prefs.getLong("updateCheck",0);
         if (latest==null && (age<0 || age>=86400000L)) check();
     }
@@ -49,45 +48,39 @@ final class Updater {
     void page(LinearLayout panel) {
         a.add(panel,a.label("Обновления",22,Main.WHITE),0);
         a.add(panel,a.label("Установлена nvghTV "+version,15,a.colors.accent),10);
-        if(!PUBLIC_UPDATES){
-            a.add(panel,a.label("Обновление вручную",18,a.colors.accent),22);
-            a.add(panel,a.label("Для этой сборки нужен новый APK от автора. Установите его поверх текущей версии, чтобы сохранить вход и историю просмотра.",15,Main.WHITE),12);
-            a.add(panel,a.label("Версия с GitHub требует собственные параметры Telegram API.",14,a.colors.muted),18);
-            return;
-        }
         status=a.label(message,16,Main.WHITE);
         a.add(panel,status,16);
-        progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(a.colors.accent));
-        progress.setMax(100);
-        a.add(panel,progress,12);
-        action=a.button("",()->{
-            if (busy) return;
-            if (latest==null) check();
+        action=a.button("",()->{});
+        action.setOnClickListener(v->{
+            if (v!=action || busy || destroyed || a.isFinishing()) return;
+            if (!PUBLIC_BUILD || latest==null) check();
             else if (!downloaded) download();
             else install();
         });
         a.add(panel,action,18);
-        a.add(panel,a.label("Установку подтверждает Android. Вход и история просмотра сохранятся.",13,a.colors.muted),14);
+        String note=PUBLIC_BUILD ? "Установку подтверждает Android. Вход и история просмотра сохранятся." :
+                "Установите APK Friends от автора поверх текущей версии. Для сборки с GitHub нужны свои параметры Telegram API.";
+        a.add(panel,a.label(note,13,a.colors.muted),14);
         refresh();
     }
 
     private void refresh() {
-        if (a.gear!=null) a.gear.refresh();
-        if (a.settings!=null) a.settings.badge();
-        if (action==null)return;
-        status.setText(message);
-        action.setText(latest==null?"Проверить обновления":downloaded?
-                "Установить "+latest.version:"Скачать "+latest.version+"   ·   "+(latest.size+1048575)/1048576+" МБ");
-        action.setEnabled(!busy);
-        if(busy) action.setText(latest==null?"Проверяем…":"Скачиваем…");
-        progress.setVisibility(busy?View.VISIBLE:View.GONE);
-        progress.setIndeterminate(latest==null);
-        if(latest!=null)progress.setProgress(percent);
+        // Disabling a focused control can synchronously select another TV tab
+        // and detach this panel. Gate repeat clicks in the listener instead.
+        TextView button=action;
+        if (destroyed || button==null) return;
+        if (!message.contentEquals(status.getText())) status.setText(message);
+        if (button!=action) return;
+        String label;
+        if (busy) label=latest==null ? "Проверяем…" : "Скачиваем… "+percent+"%";
+        else if (latest==null) label="Проверить обновления";
+        else if (downloaded) label="Установить "+latest.version;
+        else label="Скачать "+latest.version+"   ·   "+(latest.size+1048575)/1048576+" МБ";
+        button.setText(label);
     }
 
     private void check() {
-        if (!PUBLIC_UPDATES || busy || destroyed)return;
+        if (busy || destroyed || a.isFinishing())return;
         busy=true;
         message="Проверяем GitHub…";
         refresh();
@@ -95,26 +88,38 @@ final class Updater {
             try {
                 Release found=Release.check(current);
                 a.runOnUiThread(()->{
-                    if (destroyed)return;
+                    if (destroyed || a.isFinishing())return;
+                    if (!PUBLIC_BUILD) {
+                        // Only compare versions on explicit request. Never offer
+                        // the public installer to a bundled-credentials build.
+                        finish(found==null ? "На GitHub нет более новой публичной версии." :
+                                "На GitHub вышла версия "+found.version+". Для обновления нужен APK Friends от автора.");
+                        return;
+                    }
                     a.prefs.edit().putLong("updateCheck",System.currentTimeMillis()).apply();
                     latest=found;
                     finish(found==null?"Установлена последняя версия":"Доступна nvghTV "+found.version);
+                    if (a.gear!=null) a.gear.refresh();
+                    if (a.settings!=null) a.settings.badge();
                 });
             }catch (Exception e){error(e);}
         });
     }
 
     private void download() {
+        if (!PUBLIC_BUILD || destroyed || busy || latest==null) return;
         busy=true;
         message="Загрузка обновления…";
         percent=0;
         refresh();
         worker.execute(()->{
-            File apk=UpdateProvider.file(a);
+            File apk=null;
             try {
+                apk=UpdateProvider.file(a);
                 latest.download(apk,value->a.runOnUiThread(()->{
+                    if (destroyed || !busy) return;
                     percent=value;
-                    if (!destroyed && progress!=null) progress.setProgress(value);
+                    refresh();
                 }));
                 verify(apk);
                 a.runOnUiThread(()->{
@@ -122,7 +127,7 @@ final class Updater {
                     downloaded=true;
                     finish("Файл и подпись проверены. Можно установить обновление.");
                 });
-            }catch(Exception e){apk.delete();error(e);}
+            }catch(Exception e){if(apk!=null)apk.delete();error(e);}
         });
     }
 
@@ -146,12 +151,13 @@ final class Updater {
     }
 
     private void install() {
-        if (!UpdateProvider.file(a).isFile()) {
-            downloaded=false;
-            finish("Файл удалён из кэша. Скачайте его снова.");
-            return;
-        }
+        if (!PUBLIC_BUILD || destroyed || !downloaded || latest==null) return;
         try {
+            if (!UpdateProvider.file(a).isFile()) {
+                downloaded=false;
+                finish("Файл удалён из кэша. Скачайте его снова.");
+                return;
+            }
             if(Build.VERSION.SDK_INT>=26 && !a.getPackageManager().canRequestPackageInstalls()){
                 awaitingPermission=true;
                 message="Разрешите установку из nvghTV и вернитесь к приложению.";
@@ -170,10 +176,14 @@ final class Updater {
     }
 
     void resume() {
-        if (!PUBLIC_UPDATES || !awaitingPermission || destroyed || Build.VERSION.SDK_INT<26) return;
+        if (!PUBLIC_BUILD || !awaitingPermission || destroyed || Build.VERSION.SDK_INT<26) return;
         awaitingPermission=false;
-        if (a.getPackageManager().canRequestPackageInstalls() && action!=null)install();
-        else finish("Установка не разрешена. Вы можете повторить попытку.");
+        try {
+            if (action!=null && a.getPackageManager().canRequestPackageInstalls()) {install();return;}
+        } catch (RuntimeException ignored) {
+            // Some TV firmwares do not implement the per-app installer permission.
+        }
+        finish("Установка не разрешена. Вы можете повторить попытку.");
     }
 
     private void finish(String text){
@@ -185,7 +195,8 @@ final class Updater {
     private void error(Exception e){
         a.runOnUiThread(()->{
             if(destroyed)return;
-            String detail=e.getClass()==IOException.class ? e.getMessage() : "Проверьте подключение к GitHub и повторите попытку.";
+            String detail=e.getClass()==IOException.class && e.getMessage()!=null ?
+                    e.getMessage() : "Проверьте подключение к GitHub и повторите попытку.";
             finish(detail);
         });
     }

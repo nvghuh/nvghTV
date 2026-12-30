@@ -32,6 +32,7 @@ final class Preferences {
             final int index=i;
             TextView tab=tabs[i]=a.button(NAMES[i],()->{select(index);focusContent();});
             tab.setOnFocusChangeListener((v,f)->{
+                if(dialog==null||v!=tabs[index])return;
                 if(f)select(index);
                 paintTab(index);
             });
@@ -49,7 +50,7 @@ final class Preferences {
             java.util.Arrays.fill(tabs,null);
         });
         dialog.setOnKeyListener((d,key,e)->{
-            if(e.getAction()!=KeyEvent.ACTION_DOWN)return false;
+            if(dialog!=d||page<0||e.getAction()!=KeyEvent.ACTION_DOWN)return false;
             if(key==KeyEvent.KEYCODE_DPAD_RIGHT && tabs[page].hasFocus()){
                 if(e.getRepeatCount()==0)focusContent();
                 return true;
