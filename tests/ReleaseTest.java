@@ -27,6 +27,17 @@ public class ReleaseTest {
         Release next=Release.parse(json,10000);
         assert next.code==10102 && next.version.equals("1.1.2");
         assert Release.parse(json,10102)==null && Release.parse(json,20100)==null;
+        // RC must follow the published version and still accept the stable update.
+        for(int installed:new int[]{10000,10099}){
+            json.put("tag_name","v1.0.0");
+            assert Release.parse(json,installed)==null;
+            json.put("tag_name","v1.1.0");
+            file.put("browser_download_url",Release.PAGE+"/download/v1.1.0/nvghTV.apk");
+            assert Release.parse(json,installed).code==10100;
+        }
+        assert Release.parse(json,10100)==null;
+        json.put("tag_name","v1.1.2");
+        file.put("browser_download_url",address);
         ByteArrayOutputStream data=new ByteArrayOutputStream();
         ArrayList<Integer> counts=new ArrayList<>();
         next.copyVerified(new ByteArrayInputStream(input),data,counts::add);
