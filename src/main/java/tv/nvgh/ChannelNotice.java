@@ -72,10 +72,10 @@ final class ChannelNotice {
         JSONObject body=content.optJSONObject("text");
         if (body==null) body=content.optJSONObject("caption");
         card=a.box(false);
-        card.setBackground(a.bg(Main.PANEL,12));
+        card.setBackground(a.bg(a.colors.panel,12));
         a.pad(card,12,10);
         String label=ad.optBoolean("is_recommended")?"Рекомендовано":"Реклама";
-        a.add(card,a.label(label+"  ·  "+ad.optString("title"),15,Main.MINT),0);
+        a.add(card,a.label(label+"  ·  "+ad.optString("title"),15,a.colors.accent),0);
         if (path!=null) {
             if (photo) {
                 ImageView image=new ImageView(a);
@@ -91,7 +91,7 @@ final class ChannelNotice {
         }
         if (body!=null) a.add(card,a.label(body.optString("text"),14,Main.WHITE),5);
         for (String line:new String[]{sponsor.optString("info"),ad.optString("additional_info")})
-            if (!line.isEmpty()) a.add(card,a.label(line,13,Main.GRAY),5);
+            if (!line.isEmpty()) a.add(card,a.label(line,13,a.colors.muted),5);
         LinearLayout row=a.box(true);
         String button=ad.optString("button_text");
         TextView open=a.button(button.isEmpty()?"Открыть":button,()->{

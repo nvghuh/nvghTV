@@ -23,7 +23,7 @@ final class FolderPicker extends Dialog {
         super(a, android.R.style.Theme_Material_Dialog_NoActionBar);
         this.a = a;
         LinearLayout panel = a.box(false);
-        panel.setBackground(a.bg(0xff17191c, 20));
+        panel.setBackground(a.bg(a.colors.surface, 20));
         a.pad(panel, 15, 16);
         TextView heading = a.label("Папки", 23, Main.WHITE);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -32,7 +32,7 @@ final class FolderPicker extends Dialog {
         rows = a.box(false);
         scroll = a.scroll(rows);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        note = a.label("", 13, Main.GRAY);
+        note = a.label("", 13, a.colors.muted);
         a.pad(note, 10, 6);
         a.add(panel, note, 8);
         setContentView(panel);
@@ -91,18 +91,18 @@ final class FolderPicker extends Dialog {
     }
 
     private void paintRow(TextView row, Folder item, boolean active, boolean focused) {
-        int tint = item.color >= 0 && item.color < COLORS.length ? COLORS[item.color] : Main.GRAY;
-        int ink = focused ? Main.BG : active ? Main.MINT : Main.WHITE;
+        int tint = item.color >= 0 && item.color < COLORS.length ? COLORS[item.color] : a.colors.muted;
+        int ink = focused ? a.colors.bg : active ? a.colors.accent : Main.WHITE;
         row.setTextColor(ink);
-        row.setBackground(a.bg(focused ? Main.WHITE : active ? 0xff243931 : 0x00000000, 11));
+        row.setBackground(a.bg(focused ? Main.WHITE : active ? a.colors.selected : 0x00000000, 11));
         row.setCompoundDrawables(new Symbol(a, item.id < 0 ? ARCHIVE : item.id == 0 ? LIST : FOLDER,
                 focused || active ? ink : tint), null, active ? new Symbol(a, CHECK, ink) : null, null);
     }
 
     static void styleButton(Main a, TextView button, boolean focused) {
-        int ink = focused ? Main.BG : Main.MINT;
+        int ink = focused ? a.colors.bg : a.colors.accent;
         button.setTextColor(ink);
-        button.setBackground(a.bg(focused ? Main.MINT : 0xff21342f, 10));
+        button.setBackground(a.bg(focused ? a.colors.accent : a.colors.selected, 10));
         button.setCompoundDrawablePadding(a.px(8));
         button.setCompoundDrawables(new Symbol(a, FOLDER, ink), null, new Symbol(a, DOWN, ink), null);
     }

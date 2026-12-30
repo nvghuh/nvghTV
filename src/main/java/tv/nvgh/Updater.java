@@ -1,6 +1,5 @@
 package tv.nvgh;
 
-import android.app.Dialog;
 import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
@@ -14,12 +13,14 @@ import java.util.concurrent.*;
 import static android.content.pm.PackageManager.*;
 
 final class Updater {
+    // Bind updates to the installed build, even if its local settings change.
+    private static final boolean PUBLIC_UPDATES=BuildConfig.NVGH_WRAP_KEY.isEmpty();
     private final Main a;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final int current;
     final String version;
-    private Dialog sheet;
-    private TextView status, action, badge;
+    private TextView status, action;
+    private int percent;
     private ProgressBar progress;
     private boolean busy, destroyed, downloaded, awaitingPermission;
     private Release latest;
@@ -35,26 +36,29 @@ final class Updater {
         UpdateProvider.file(a).delete();
     }
 
-    TextView button() {
-        badge=a.button(latest==null?"Обновления":"Обновления  •",this::show);
-        return badge;
-    }
+    boolean available(){return latest!=null;}
+
+    void detach(){status=action=null;progress=null;}
 
     void onHome() {
+        if(!PUBLIC_UPDATES)return;
         long age=System.currentTimeMillis()-a.prefs.getLong("updateCheck",0);
         if (latest==null && (age<0 || age>=86400000L)) check();
     }
 
-    void show() {
-        if (destroyed || (sheet!=null && sheet.isShowing()))return;
-        LinearLayout panel=a.box(false);
-        sheet=Info.sheet(a,panel,480);
-        a.add(panel,a.label("Обновления",24,Main.WHITE),0);
-        a.add(panel,a.label("Установлена nvghTV "+version,15,Main.MINT),10);
+    void page(LinearLayout panel) {
+        a.add(panel,a.label("Обновления",22,Main.WHITE),0);
+        a.add(panel,a.label("Установлена nvghTV "+version,15,a.colors.accent),10);
+        if(!PUBLIC_UPDATES){
+            a.add(panel,a.label("Обновление вручную",18,a.colors.accent),22);
+            a.add(panel,a.label("Для этой сборки нужен новый APK от автора. Установите его поверх текущей версии, чтобы сохранить вход и историю просмотра.",15,Main.WHITE),12);
+            a.add(panel,a.label("Версия с GitHub требует собственные параметры Telegram API.",14,a.colors.muted),18);
+            return;
+        }
         status=a.label(message,16,Main.WHITE);
         a.add(panel,status,16);
         progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Main.MINT));
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(a.colors.accent));
         progress.setMax(100);
         a.add(panel,progress,12);
         action=a.button("",()->{
@@ -64,27 +68,26 @@ final class Updater {
             else install();
         });
         a.add(panel,action,18);
-        a.add(panel,a.button("Закрыть",sheet::dismiss),8);
-        a.add(panel,a.label("Установку подтверждает Android. Вход и история просмотра сохранятся.",13,Main.GRAY),14);
-        sheet.setOnDismissListener(d->{ if (sheet==d) sheet=null; });
-        sheet.show();
+        a.add(panel,a.label("Установку подтверждает Android. Вход и история просмотра сохранятся.",13,a.colors.muted),14);
         refresh();
-        if (!busy)action.requestFocus();
     }
 
     private void refresh() {
-        if (badge!=null) badge.setText(latest==null?"Обновления":"Обновления  •");
-        if (sheet==null)return;
+        if (a.gear!=null) a.gear.refresh();
+        if (a.settings!=null) a.settings.badge();
+        if (action==null)return;
         status.setText(message);
         action.setText(latest==null?"Проверить обновления":downloaded?
                 "Установить "+latest.version:"Скачать "+latest.version+"   ·   "+(latest.size+1048575)/1048576+" МБ");
-        action.setVisibility(busy?View.GONE:View.VISIBLE);
+        action.setEnabled(!busy);
+        if(busy) action.setText(latest==null?"Проверяем…":"Скачиваем…");
         progress.setVisibility(busy?View.VISIBLE:View.GONE);
         progress.setIndeterminate(latest==null);
+        if(latest!=null)progress.setProgress(percent);
     }
 
     private void check() {
-        if (busy || destroyed)return;
+        if (!PUBLIC_UPDATES || busy || destroyed)return;
         busy=true;
         message="Проверяем GitHub…";
         refresh();
@@ -104,13 +107,14 @@ final class Updater {
     private void download() {
         busy=true;
         message="Загрузка обновления…";
-        progress.setProgress(0);
+        percent=0;
         refresh();
         worker.execute(()->{
             File apk=UpdateProvider.file(a);
             try {
                 latest.download(apk,value->a.runOnUiThread(()->{
-                    if (!destroyed && sheet!=null) progress.setProgress(value);
+                    percent=value;
+                    if (!destroyed && progress!=null) progress.setProgress(value);
                 }));
                 verify(apk);
                 a.runOnUiThread(()->{
@@ -166,9 +170,9 @@ final class Updater {
     }
 
     void resume() {
-        if (!awaitingPermission || destroyed || Build.VERSION.SDK_INT<26) return;
+        if (!PUBLIC_UPDATES || !awaitingPermission || destroyed || Build.VERSION.SDK_INT<26) return;
         awaitingPermission=false;
-        if (a.getPackageManager().canRequestPackageInstalls() && sheet!=null)install();
+        if (a.getPackageManager().canRequestPackageInstalls() && action!=null)install();
         else finish("Установка не разрешена. Вы можете повторить попытку.");
     }
 
@@ -176,7 +180,6 @@ final class Updater {
         busy=false;
         message=text;
         refresh();
-        if (sheet!=null)action.requestFocus();
     }
 
     private void error(Exception e){
@@ -189,7 +192,7 @@ final class Updater {
 
     void destroy(){
         destroyed=true;
-        if(sheet!=null)sheet.dismiss();
+        detach();
         worker.shutdownNow();
     }
 }

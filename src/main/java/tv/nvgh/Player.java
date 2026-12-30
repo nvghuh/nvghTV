@@ -38,8 +38,8 @@ final class Player implements SurfaceHolder.Callback {
         screen = new SurfaceView(a);
         root.addView(screen, new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         loading = new ProgressBar(a);
-        loading.setIndeterminateTintList(ColorStateList.valueOf(Main.MINT));
-        loading.setBackground(a.bg(0xb5101113,32));
+        loading.setIndeterminateTintList(ColorStateList.valueOf(a.colors.accent));
+        loading.setBackground(a.bg((a.colors.bg & 0x00ffffff) | 0xb5000000,32));
         a.pad(loading,12,12);
         root.addView(loading, new FrameLayout.LayoutParams(a.px(58),a.px(58),Gravity.CENTER));
         panel = new PlayerPanel(a, title, source, this);

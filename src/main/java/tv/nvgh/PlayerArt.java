@@ -22,7 +22,9 @@ final class PlayerArt {
     private int second = -1, length = -1;
     private String elapsed = "00:00", total = "00:00";
 
-    PlayerArt(String title, String source) {
+    private final Palette colors;
+    PlayerArt(String title, String source, Palette colors) {
+        this.colors=colors;
         this.title = title.replace('\n', ' ').replace('\r', ' ');
         this.source = source.replace('\n', ' ').replace('\r', ' ');
         play.moveTo(-5.3f,-9); play.quadTo(-7,-10,-7,-8);
@@ -74,7 +76,7 @@ final class PlayerArt {
         width -= 80;
         text.setTypeface(medium);
         text.setTextSize(15);
-        text.setColor(Main.MINT);
+        text.setColor(colors.accent);
         text.setShadowLayer(5,0,1,Color.BLACK);
         if (width != lastWidth) {
             lastWidth = width;
@@ -83,9 +85,9 @@ final class PlayerArt {
             heading = TextUtils.ellipsize(title,text,width,TextUtils.TruncateAt.END).toString();
             text.setTextSize(15);
         }
-        p.setColor(Main.MINT);
+        p.setColor(colors.accent);
         c.drawRoundRect(0,65,21,80,4,4,p);
-        p.setColor(Main.BG);
+        p.setColor(colors.bg);
         c.save();
         c.translate(10.5f,72.5f);
         c.scale(.44f,.44f);
@@ -100,9 +102,9 @@ final class PlayerArt {
             p.setTextSize(15);
             p.setTextAlign(Paint.Align.CENTER);
             float w = p.measureText(jump)+26;
-            p.setColor(Main.MINT);
+            p.setColor(colors.accent);
             c.drawRoundRect(width-w,59,width,87,14,14,p);
-            p.setColor(Main.BG);
+            p.setColor(colors.bg);
             c.drawText(jump,width-w/2,78,p);
         }
         c.translate(0,132);
@@ -110,9 +112,9 @@ final class PlayerArt {
         skipIcon(c,139,true);
         c.save();
         c.translate(80,27);
-        p.setColor(Main.MINT);
+        p.setColor(colors.accent);
         c.drawCircle(0,0,25,p);
-        p.setColor(Main.BG);
+        p.setColor(colors.bg);
         if (playing) {
             c.drawRoundRect(-7,-9,-2,9,1.4f,1.4f,p);
             c.drawRoundRect(2,-9,7,9,1.4f,1.4f,p);
@@ -137,7 +139,7 @@ final class PlayerArt {
         p.setColor(0x66ffffff);
         c.drawRoundRect(barStart,24.5f,barStart+w*buffered,29.5f,2.5f,2.5f,p);
         float head = barStart + w*fraction;
-        p.setColor(Main.MINT);
+        p.setColor(colors.accent);
         c.drawRoundRect(barStart,24.5f,head,29.5f,2.5f,2.5f,p);
         c.drawCircle(head,27,5.6f,p);
         c.restore();

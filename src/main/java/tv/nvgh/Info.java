@@ -14,7 +14,7 @@ final class Info {
 
     static Dialog sheet(Main a,LinearLayout content,int width) {
         Dialog dialog=new Dialog(a,android.R.style.Theme_Material_Dialog_NoActionBar);
-        content.setBackground(a.bg(0xff17191c,19));
+        content.setBackground(a.bg(a.colors.surface,19));
         a.pad(content,24,21);
         dialog.setContentView(content);
         Window window=dialog.getWindow();
@@ -35,44 +35,40 @@ final class Info {
         catch (RuntimeException e) { a.toast("На ТВ нет приложения для этой ссылки. Откройте её с телефона."); }
     }
 
-    static void support(Main a) {
-        LinearLayout form=a.box(false);
-        Dialog dialog=sheet(a,form,650);
-        a.add(form,a.label("Поддержка",25,Main.WHITE),0);
-        a.add(form,a.label("Сканируйте код телефоном или нажмите OK, чтобы открыть ссылку на ТВ",14,Main.GRAY),8);
+    static void support(Main a,LinearLayout form) {
+        a.add(form,a.label("Поддержка",22,Main.WHITE),0);
+        a.add(form,a.label("Сканируйте код телефоном или нажмите OK на пульте.",14,a.colors.muted),7);
         LinearLayout row=a.box(true);
         row.setGravity(Gravity.CENTER_HORIZONTAL);
-        a.add(form,row,18);
-        row.addView(card(a,"Поддержать на DonateX",DONATE,R.drawable.donatex),a.px(290),-2);
-        row.addView(new View(a),a.px(16),1);
-        row.addView(card(a,"Канал в Telegram",CHANNEL,R.drawable.telegram),a.px(290),-2);
-        a.add(form,a.label("Пожертвования добровольные. Все функции доступны бесплатно.",13,Main.GRAY),16);
-        dialog.show();
-        row.getChildAt(0).requestFocus();
+        a.add(form,row,14);
+        row.addView(card(a,"DonateX",DONATE,R.drawable.donatex),a.px(220),-2);
+        row.addView(new View(a),a.px(14),1);
+        row.addView(card(a,"Канал в Telegram",CHANNEL,R.drawable.telegram),a.px(220),-2);
+        a.add(form,a.label("Пожертвования добровольные. Все функции доступны бесплатно.",13,a.colors.muted),12);
     }
 
     private static View card(Main a,String label,String url,int image) {
         LinearLayout col=a.box(false);
         col.setFocusable(true);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setBackground(a.bg(Main.PANEL,13));
+        col.setBackground(a.bg(a.colors.panel,13));
         col.setContentDescription(label+" · "+url);
-        a.pad(col,8,16);
+        a.pad(col,6,10);
         ImageView code=new ImageView(a);
         code.setImageResource(image);
         code.setBackgroundColor(Color.WHITE);
         code.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        col.addView(code,a.px(168),a.px(168));
+        col.addView(code,a.px(138),a.px(138));
         TextView heading=a.label(label,17,Main.WHITE);
         heading.setGravity(Gravity.CENTER);
-        a.add(col,heading,12);
-        TextView address=a.label(url.substring(8),13,Main.GRAY);
+        a.add(col,heading,8);
+        TextView address=a.label(url.substring(8),12,a.colors.muted);
         address.setGravity(Gravity.CENTER);
         a.add(col,address,5);
         col.setOnFocusChangeListener((v,f)->{
-            v.setBackground(a.bg(f?Main.MINT:Main.PANEL,13));
-            heading.setTextColor(f?Main.BG:Main.WHITE);
-            address.setTextColor(f?0xff224838:Main.GRAY);
+            v.setBackground(a.bg(f?a.colors.accent:a.colors.panel,13));
+            heading.setTextColor(f?a.colors.bg:Main.WHITE);
+            address.setTextColor(f?a.colors.bg:a.colors.muted);
         });
         col.setOnClickListener(v->link(a,url));
         return col;

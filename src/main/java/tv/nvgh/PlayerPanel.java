@@ -17,7 +17,7 @@ final class PlayerPanel extends View {
     PlayerPanel(Main a, String title, String source, Player player) {
         super(a);
         this.player = player;
-        art = new PlayerArt(title,source);
+        art = new PlayerArt(title,source,a.colors);
         scale = a.scale;
         setClickable(true);
         setFocusable(false);

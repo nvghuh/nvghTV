@@ -13,13 +13,15 @@ import org.json.*;
 import static tv.nvgh.Td.*;
 
 public class Main extends Activity {
-    static final int BG=0xff101113, PANEL=0xff1d1f22, WHITE=0xfffafafa, GRAY=0xffaaaeb5, MINT=0xffa1f3cc;
+    static final int WHITE=0xfffafafa;
+    Palette colors=Palette.GRAPHITE;
     Td td;
-    private Updater updater;
-    int bundledId;
-    String bundledHash;
-    boolean manual;
-    SharedPreferences prefs;
+    Updater updater;
+    ApiStore api;
+    Login login;
+    Gear gear;
+    Preferences settings;
+    SharedPreferences prefs,appearance;
     float scale;
     LinearLayout rail, cards;
     TextView title, status;
@@ -48,8 +50,40 @@ public class Main extends Activity {
         return l;
     }
     void pad(View v,int x,int y){v.setPadding(px(x),px(y),px(x),px(y));}
+    private static final class Fill extends GradientDrawable {
+        int ink;
+        @Override public void setColor(int color){ink=color;super.setColor(color);}
+    }
     GradientDrawable bg(int color,int radius){
-        GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(px(radius));return g;
+        Fill g=new Fill();g.setColor(color);g.setCornerRadius(px(radius));return g;
+    }
+    void applyTheme(Palette next,View dialog){
+        if(colors==next)return;
+        Palette old=colors;colors=next;
+        appearance.edit().putString("theme",next.name()).apply();
+        recolor(findViewById(android.R.id.content),old);
+        recolor(dialog,old);
+        if(gear!=null)gear.refresh();
+        if(folderButton!=null)FolderPicker.styleButton(this,folderButton,folderButton.hasFocus());
+    }
+    // Repaint in place: do not reload a feed, scroll a list or restart Telegram to switch themes.
+    private void recolor(View v,Palette old){
+        if(v==null)return;
+        if(v instanceof TextView){
+            TextView t=(TextView)v;
+            t.setTextColor(old.translate(t.getCurrentTextColor(),colors));
+            if(v instanceof EditText)t.setHintTextColor(colors.muted);
+        }
+        Drawable d=v.getBackground();
+        if(d instanceof Fill){
+            Fill fill=(Fill)d;fill.setColor(old.translate(fill.ink,colors));
+        }else if(d instanceof ColorDrawable){
+            ColorDrawable fill=(ColorDrawable)d;fill.setColor(old.translate(fill.getColor(),colors));
+        }
+        if(v instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++)recolor(group.getChildAt(i),old);
+        }
     }
     TextView label(String s,int size,int color){
         TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(0,px(size));
@@ -58,19 +92,23 @@ public class Main extends Activity {
     }
     TextView button(String s,Runnable action){
         TextView t=label(s,15,WHITE);t.setSingleLine();pad(t,13,11);t.setFocusable(true);
-        t.setBackground(bg(PANEL,10));t.setOnClickListener(v->action.run());
+        t.setBackground(bg(colors.panel,10));t.setOnClickListener(v->action.run());
         t.setOnFocusChangeListener((v,f)->{
-            t.setBackground(bg(f?WHITE:v==selected?0xff263c34:PANEL,10));
-            t.setTextColor(f?BG:v==selected?MINT:WHITE);
+            t.setBackground(bg(f?WHITE:v==selected?colors.selected:colors.panel,10));
+            t.setTextColor(f?colors.bg:v==selected?colors.accent:WHITE);
         });
         return t;
     }
     void add(LinearLayout l,View v,int gap){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=px(gap);l.addView(v,p);
     }
+    boolean error(JSONObject r){
+        if(!"error".equals(type(r)))return false;
+        toast("Telegram не смог выполнить запрос");return true;
+    }
     void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
-    private TextView brand(int size){
-        TextView t=label("nvghTV",size,MINT);
+    TextView brand(int size){
+        TextView t=label("nvghTV",size,colors.accent);
         Drawable logo=getDrawable(R.drawable.icon);
         logo.setBounds(0,0,px(40),px(40));
         t.setCompoundDrawablePadding(px(5));
@@ -79,113 +117,65 @@ public class Main extends Activity {
         return t;
     }
 
-    private void tools(LinearLayout form){
-        LinearLayout row=box(true);
-        row.addView(button("Поддержка",()->Info.support(this)),new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(new View(this),px(8),1);
-        row.addView(updater.button(),new LinearLayout.LayoutParams(0,-2,1));
-        add(form,row,10);
-    }
     void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
     public void onWindowFocusChanged(boolean f){super.onWindowFocusChanged(f);if(f)immersive();if(notice!=null)notice.visibility();}
     public void onCreate(Bundle b){
         super.onCreate(b);
         scale=getResources().getDisplayMetrics().widthPixels/960f;
         prefs=getSharedPreferences("private",0);
+        appearance=getSharedPreferences("appearance",0);
+        colors=Palette.read(appearance.getString("theme",""));
         updater=new Updater(this);
-        try(java.io.InputStream in=getAssets().open("telegram.properties")){
-            Properties config=new Properties();
-            config.load(in);
-            int id=Integer.parseInt(config.getProperty("id",""));
-            String hash=config.getProperty("hash","");
-            if(id>0&&hash.matches("[a-fA-F0-9]{32}")){
-                bundledId=id;
-                bundledHash=hash;
-            }
-        }catch(java.io.IOException|NumberFormatException ignored){}
+        settings=new Preferences(this);
+        api=new ApiStore(this,prefs);
+        login=new Login(this);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         immersive();
-        if(Td.instance==null||type(Td.instance.state).equals("authorizationStateClosed"))Td.instance=new Td();
-        td=Td.instance;td.listener=this::auth;
-        if(td.state!=null)auth(td.state); else td.send(q("getAuthorizationState"),r->{if(td.state==null&&!error(r)){td.state=r;auth(r);}});
+        connect();
     }
+    void connect(){
+        if(td!=null)td.listener=null;
+        if(Td.instance==null||LoginFlow.CLOSED.equals(type(Td.instance.state)))Td.instance=new Td();
+        Td client=td=Td.instance;td.listener=this::auth;
+        if(client.state!=null)auth(client.state);
+        else client.send(q("getAuthorizationState"),r->{
+            if(client==td&&client.state==null&&!isDestroyed()&&!"error".equals(type(r))){
+                client.state=r;auth(r);
+            }
+        });
+    }
+    boolean signedIn(){return td!=null&&LoginFlow.READY.equals(type(td.state));}
     void auth(JSONObject state){
         if(isFinishing()||isDestroyed())return;
-        String s=type(state);
-        if(s.equals("authorizationStateReady")){names.clear();home();return;}
-        if(player!=null)player.stop();
-        closeBrowser();
-        LinearLayout page=box(false);page.setBackgroundColor(BG);page.setGravity(Gravity.CENTER);
-        LinearLayout form=box(false);page.addView(form,px(420),-2);
-        setContentView(page);
-        add(form,brand(18),0);
-        if(s.equals("authorizationStateClosed")){
-            add(form,button("Войти в Telegram",this::recreate),22);tools(form);return;
-        }
-        if(s.equals("authorizationStateWaitTdlibParameters")){
-            if(bundledId!=0&&!manual){
-                add(form,label("Подключаем Telegram…",24,WHITE),18);
-                params(bundledId,bundledHash);return;
+        if(!LoginFlow.READY.equals(type(state))){
+            if(player!=null)player.stop();
+            if(rail!=null){
+                settings.close();
+                closeBrowser();
+                names.clear();rail=cards=null;selected=first=null;
+                folderButton=refresh=listFooter=title=status=null;
             }
-            if(prefs.contains("api")){
-                add(form,label("Подключаем Telegram…",24,WHITE),18);
-                params(prefs.getInt("api",0),prefs.getString("hash",""));return;
-            }
-            add(form,label("Подключить Telegram",28,WHITE),16);
-            add(form,label("Неофициальный клиент Telegram API. Введите данные своего приложения с my.telegram.org/apps",14,GRAY),10);
-            EditText id=field(form,"API ID",2), hash=field(form,"API Hash",129);
-            add(form,button("Продолжить  →",()->{
-                String h=hash.getText().toString().trim();
-                int n;
-                try{n=Integer.parseInt(id.getText().toString().trim());}catch(Exception e){n=0;}
-                if(n<=0||!h.matches("[a-fA-F0-9]{32}")){toast("Проверьте API ID и 32 символа API Hash");return;}
-                params(n,h);
-            }),14);
-            tools(form);
-            return;
         }
-        String prompt,method,key;int kind=1;
-        switch(s){
-            case "authorizationStateWaitPhoneNumber":prompt="Номер с кодом страны";method="setAuthenticationPhoneNumber";key="phone_number";kind=3;break;
-            case "authorizationStateWaitCode":prompt="Код из Telegram или SMS";method="checkAuthenticationCode";key="code";kind=2;break;
-            case "authorizationStateWaitPassword":prompt="Облачный пароль";method="checkAuthenticationPassword";key="password";kind=129;break;
-            case "authorizationStateWaitEmailAddress":prompt="Электронная почта";method="setAuthenticationEmailAddress";key="email_address";break;
-            case "authorizationStateWaitEmailCode":prompt="Код из письма";method="checkAuthenticationEmailCode";key="code";break;
-            default:add(form,label("Состояние Telegram · "+s.replace("authorizationState",""),16,GRAY),18);return;
-        }
-        add(form,label(prompt,24,WHITE),22);
-        EditText input=field(form,kind==3?"+7…":prompt,kind);
-        add(form,button("Далее  →",()->{
-            String v=input.getText().toString();
-            td.send(q(method,key,method.equals("checkAuthenticationEmailCode")?q("emailAddressAuthenticationCode","code",v):v),this::error);
-        }),12);
-        if(kind==3&&bundledId==0)add(form,button("Изменить API ID и Hash",()->{
-            prefs.edit().clear().apply();td.send(q("close"),null);
-        }),8);
-        if(kind==3)tools(form);
+        login.state(state);
+    }
+    void logout(){
+        if(!signedIn())return;
+        td.send(q("logOut"),r->{
+            if("error".equals(type(r))){toast("Не удалось выйти из Telegram");return;}
+            SharedPreferences.Editor wipe=prefs.edit();
+            for(String key:prefs.getAll().keySet())if(key.matches("-?[0-9]+_[0-9]+"))wipe.remove(key);
+            wipe.apply();
+        });
     }
     EditText field(LinearLayout form,String hint,int kind){
         EditText e=new EditText(this);e.setInputType(kind);e.setSingleLine();e.setHint(hint);
-        e.setTextSize(0,px(17));e.setTextColor(WHITE);e.setHintTextColor(GRAY);
-        pad(e,12,10);e.setBackground(bg(PANEL,10));
-        e.setOnFocusChangeListener((v,f)->((GradientDrawable)e.getBackground()).setStroke(px(2),f?MINT:PANEL));
+        e.setSaveEnabled(false);
+        if(Build.VERSION.SDK_INT>=26)e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        e.setTextSize(0,px(17));e.setTextColor(WHITE);e.setHintTextColor(colors.muted);
+        pad(e,12,10);e.setBackground(bg(colors.panel,10));
+        e.setOnFocusChangeListener((v,f)->((GradientDrawable)e.getBackground()).setStroke(px(2),f?colors.accent:colors.panel));
         add(form,e,12);return e;
-    }
-    boolean error(JSONObject r){
-        if(!type(r).equals("error"))return false;
-        toast(r.optString("message"));return true;
-    }
-    void params(int id,String hash){
-        td.send(q("setTdlibParameters","database_directory",getFilesDir()+"/account",
-            "files_directory",getCacheDir()+"/media","use_file_database",true,
-            "use_chat_info_database",true,"use_message_database",true,
-            "api_id",id,"api_hash",hash,"system_language_code","ru","device_model","Android TV",
-            "system_version",Build.VERSION.RELEASE,"application_version",updater.version),r->{
-            if(error(r)){
-                manual=true;
-                prefs.edit().remove("api").remove("hash").apply();
-                if(td.listener!=null)td.listener.accept(td.state);
-            }else prefs.edit().putInt("api",id).putString("hash",hash).apply();
-        });
     }
     ScrollView scroll(LinearLayout inside){
         ScrollView s=new ScrollView(this);s.setVerticalScrollBarEnabled(false);
@@ -193,21 +183,20 @@ public class Main extends Activity {
     }
     void home(){
         closeBrowser();
-        LinearLayout root=box(true);root.setBackgroundColor(BG);pad(root,30,22);
+        LinearLayout root=box(true);root.setBackgroundColor(colors.bg);pad(root,30,22);
         LinearLayout side=box(false),main=box(false);root.addView(side,px(191),-1);
         root.addView(main,-1,-1);main.setPadding(px(24),0,0,0);
-        side.addView(brand(21),-1,px(44));
+        LinearLayout identity=box(true);identity.setGravity(Gravity.CENTER_VERTICAL);
+        identity.addView(brand(21),new LinearLayout.LayoutParams(0,-1,1));
+        gear=new Gear(this);
+        identity.addView(gear,px(40),px(40));
+        side.addView(identity,-1,px(44));
         folderButton=button("Папки",this::showFolders);
         FolderPicker.styleButton(this,folderButton,false);
         folderButton.setOnFocusChangeListener((v,f)->FolderPicker.styleButton(this,folderButton,f));
         add(side,folderButton,8);
         rail=box(false);
         side.addView(scroll(rail),new LinearLayout.LayoutParams(-1,0,1));
-        add(side,button("Поддержка",()->Info.support(this)),10);
-        add(side,updater.button(),5);
-        add(side,button("Аккаунт",()->new AlertDialog.Builder(this).setTitle("Telegram")
-            .setMessage("Выйти из аккаунта на этом телевизоре?").setNegativeButton("Отмена",null)
-            .setPositiveButton("Выйти",(d,i)->{prefs.edit().clear().apply();td.send(q("logOut"),this::error);}).show()),5);
         LinearLayout head=box(true);title=label("",25,WHITE);title.setSingleLine();
         head.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         refresh=button("Обновить ленту",()->{
@@ -217,7 +206,7 @@ public class Main extends Activity {
         head.addView(refresh);
         main.addView(head,-1,px(44));
         cards=box(false);main.addView(scroll(cards),new LinearLayout.LayoutParams(-1,0,1));
-        status=label("",14,GRAY);status.setSingleLine();main.addView(status,-1,px(24));
+        status=label("",14,colors.muted);status.setSingleLine();main.addView(status,-1,px(24));
         setContentView(root);
         td.folderListener=this::foldersChanged;
         openFolder(Folder.MAIN);
@@ -227,10 +216,10 @@ public class Main extends Activity {
     private void closeBrowser(){
         if(notice!=null){notice.close();notice=null;}
         if(picker!=null)picker.dismiss();
-        if(chatList!=null)chatList.cancel();
-        if(feed!=null)feed.cancel();
+        if(chatList!=null){chatList.cancel();chatList=null;}
+        if(feed!=null){feed.cancel();feed=null;}
         thumbnails.clear();
-        td.folderListener=null;
+        if(td!=null)td.folderListener=null;
         generation++;
     }
 
@@ -272,8 +261,8 @@ public class Main extends Activity {
         listed.clear();
         waitingForChats=item.id>0;
         TextView all=source(item.id==0?"Все видео":item.id<0?"Видео архива":"Видео папки",0);
-        add(rail,label("КАНАЛЫ И ЧАТЫ",12,GRAY),15);
-        listFooter=label("Загрузка…",14,GRAY);
+        add(rail,label("КАНАЛЫ И ЧАТЫ",12,colors.muted),15);
+        listFooter=label("Загрузка…",14,colors.muted);
         add(rail,listFooter,10);
         all.requestFocus();
         choose(all,0);
@@ -327,7 +316,7 @@ public class Main extends Activity {
                 else {listFooter.setText("Загрузка…");chatList.next();}
             });
             add(rail,listFooter,6);
-        }else if(members.isEmpty())add(rail,label("Нет чатов",14,GRAY),10);
+        }else if(members.isEmpty())add(rail,label("Нет чатов",14,colors.muted),10);
         if(focus){
             View target=firstAdded!=null?firstAdded:listFooter!=null?listFooter:selected;
             target.requestFocus();
@@ -338,7 +327,7 @@ public class Main extends Activity {
         if(notice!=null){notice.close();notice=null;}
         if(feed!=null)feed.cancel();
         if(selected!=null&&selected!=v){
-            selected.setBackground(bg(PANEL,10));((TextView)selected).setTextColor(WHITE);
+            selected.setBackground(bg(colors.panel,10));((TextView)selected).setTextColor(WHITE);
         }
         selected=v;chat=id;
         title.setText(id==0&&folder.id!=0?folder.name:v.getText());
@@ -437,11 +426,11 @@ public class Main extends Activity {
         final String caption=name;
         LinearLayout tile=box(false);pad(tile,6,6);tile.setFocusable(true);
         tile.setOnFocusChangeListener((v,f)->{
-            GradientDrawable g=bg(f?PANEL:BG,12);if(f)g.setStroke(px(2),MINT);v.setBackground(g);
+            GradientDrawable g=bg(f?colors.panel:colors.bg,12);if(f)g.setStroke(px(2),colors.accent);v.setBackground(g);
         });
-        FrameLayout cover=new FrameLayout(this);cover.setBackground(bg(0xff24272a,8));cover.setClipToOutline(true);
+        FrameLayout cover=new FrameLayout(this);cover.setBackground(bg(colors.surface,8));cover.setClipToOutline(true);
         tile.addView(cover,-1,px(121));
-        TextView play=label("▶",24,GRAY);play.setGravity(Gravity.CENTER);cover.addView(play);
+        TextView play=label("▶",24,colors.muted);play.setGravity(Gravity.CENTER);cover.addView(play);
         ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.addView(image);
         JSONObject thumb=video.optJSONObject("thumbnail");
         if(thumb!=null&&thumb.optJSONObject("file")!=null){
@@ -454,7 +443,7 @@ public class Main extends Activity {
         TextView t=label(caption,15,WHITE);t.setSingleLine();add(tile,t,6);
         long from=m.optLong("chat_id");
         String date=android.text.format.DateFormat.format("dd.MM.yy",m.optLong("date")*1000).toString();
-        TextView sub=label(date,12,GRAY);sub.setSingleLine();add(tile,sub,3);
+        TextView sub=label(date,12,colors.muted);sub.setSingleLine();add(tile,sub,3);
         String channel=names.get(from);
         if(channel!=null&&!channel.isEmpty())sub.setText(channel+"  ·  "+date);
         else td.send(q("getChat","chat_id",from),c->{
@@ -477,6 +466,18 @@ public class Main extends Activity {
         if(player!=null&&player.key(e))return true;
         if(player==null&&e.getAction()==0&&selected!=null&&selected.isAttachedToWindow()){
             int k=e.getKeyCode();
+            if(k==KeyEvent.KEYCODE_DPAD_UP&&folderButton.hasFocus()){
+                gear.requestFocus();return true;
+            }
+            if(k==KeyEvent.KEYCODE_DPAD_DOWN&&gear.hasFocus()){
+                folderButton.requestFocus();return true;
+            }
+            if(k==KeyEvent.KEYCODE_DPAD_RIGHT&&gear.hasFocus()){
+                refresh.requestFocus();return true;
+            }
+            if(k==KeyEvent.KEYCODE_DPAD_LEFT&&refresh.hasFocus()){
+                gear.requestFocus();return true;
+            }
             if(k==KeyEvent.KEYCODE_MENU||(k==KeyEvent.KEYCODE_DPAD_LEFT&&(rail.hasFocus()||folderButton.hasFocus()))){
                 if(e.getRepeatCount()==0)showFolders();
                 return true;
@@ -500,6 +501,7 @@ public class Main extends Activity {
     }
     public void onBackPressed(){
         if(player!=null){player.stop();return;}
+        if(signedIn()&&gear!=null&&gear.hasFocus()&&selected!=null){selected.requestFocus();return;}
         if(cards!=null&&cards.hasFocus()){selected.requestFocus();return;}
         if(rail!=null&&rail.isAttachedToWindow()&&folder.id!=0){openFolder(Folder.MAIN);return;}
         new AlertDialog.Builder(this).setTitle("Закрыть nvghTV?").setNegativeButton("Остаться",null)
@@ -508,6 +510,8 @@ public class Main extends Activity {
     protected void onPause(){if(player!=null)player.pause();super.onPause();}
     protected void onResume(){super.onResume();updater.resume();}
     protected void onDestroy(){
+        login.forgetQr();
+        settings.close();
         updater.destroy();
         closeBrowser();
         if(player!=null)player.stop();
@@ -516,4 +520,3 @@ public class Main extends Activity {
         super.onDestroy();
     }
 }
-
