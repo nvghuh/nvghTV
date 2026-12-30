@@ -33,9 +33,9 @@ public class FolderTest {
         boolean more;
         String error;
         List<Integer> dates=new ArrayList<>();
-        public void show(List<JSONObject> videos,boolean more,String error){
+        public void show(List<Video> videos,boolean more,String error){
             calls++;this.more=more;this.error=error;
-            for(JSONObject v:videos) dates.add(v.getInt("date"));
+            for(Video v:videos) dates.add(v.date);
         }
     }
 
@@ -123,6 +123,9 @@ public class FolderTest {
 
         assert Playback.time(3723000).equals("1:02:03");
         assert Playback.time(45000).equals("00:45");
+        assert Playback.time(-1).equals("00:00");
+        assert Playback.time(3599000).equals("59:59");
+        assert Playback.time(3600000).equals("1:00:00");
         assert Playback.skip(1000,-10000,30000)==0;
         assert Playback.skip(25000,10000,30000)==29999;
         assert Playback.skip(25000,-10000,30000)==15000;

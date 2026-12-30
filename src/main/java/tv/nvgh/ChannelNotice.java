@@ -1,7 +1,6 @@
 package tv.nvgh;
 
 import android.app.AlertDialog;
-import android.graphics.BitmapFactory;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
@@ -28,10 +27,8 @@ final class ChannelNotice {
     }
 
     void request() {
-        a.td.send(q("getChat","chat_id",chat),c->{
-            if (!active()) return;
-            JSONObject type=c.optJSONObject("type");
-            if (type==null || !type.optBoolean("is_channel")) return;
+        a.names.get(chat,(name,channel)->{
+            if (!active() || !channel) return;
             a.td.send(q("getChatSponsoredMessages","chat_id",chat),r->{
                 JSONArray ads=r.optJSONArray("messages");
                 if (!active() || ads==null || ads.length()==0) return;
@@ -79,7 +76,10 @@ final class ChannelNotice {
         if (path!=null) {
             if (photo) {
                 ImageView image=new ImageView(a);
-                image.setImageBitmap(BitmapFactory.decodeFile(path));
+                LinearLayout current=card;
+                a.covers.decode(path,a.px(650),a.px(116),bitmap->{
+                    if(active() && card==current) image.setImageBitmap(bitmap);
+                });
                 card.addView(image,-1,a.px(116));
             } else {
                 clip=new VideoView(a);

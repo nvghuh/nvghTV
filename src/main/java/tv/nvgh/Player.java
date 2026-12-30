@@ -6,7 +6,6 @@ import android.os.Build;
 import android.os.SystemClock;
 import android.view.*;
 import android.widget.*;
-import org.json.JSONObject;
 import static android.view.KeyEvent.*;
 
 final class Player implements SurfaceHolder.Callback {
@@ -26,12 +25,12 @@ final class Player implements SurfaceHolder.Callback {
     private final Runnable submitSeek = this::sendSeek;
     private final Runnable tick = this::update;
 
-    Player(Main a, JSONObject file, String title, String source, int seconds, String key, View tile) {
+    Player(Main a, Video video, String source, View tile) {
         this.a = a;
-        this.key = key;
+        this.key = video.key();
         this.tile = tile;
-        duration = seconds * 1000;
-        stream = new Stream(a.td, file.optInt("id"), file.optLong("size"), seconds);
+        duration = video.seconds * 1000;
+        stream = new Stream(a.td, video.file, video.size, video.seconds);
         root = new FrameLayout(a);
         root.setBackgroundColor(0xff000000);
         root.setKeepScreenOn(true);
@@ -42,7 +41,7 @@ final class Player implements SurfaceHolder.Callback {
         loading.setBackground(a.bg((a.colors.bg & 0x00ffffff) | 0xb5000000,32));
         a.pad(loading,12,12);
         root.addView(loading, new FrameLayout.LayoutParams(a.px(58),a.px(58),Gravity.CENTER));
-        panel = new PlayerPanel(a, title, source, this);
+        panel = new PlayerPanel(a, video.caption, source, this);
         panel.update(0,duration,0,false);
         root.addView(panel, new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         root.setOnClickListener(v -> toggle());

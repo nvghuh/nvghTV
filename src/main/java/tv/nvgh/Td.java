@@ -39,18 +39,21 @@ final class Td {
     private void receive(){
         while(true){
             String raw=nativeReceive(1);
-            if(raw==null) continue;
+            // Unused presence, chat and message notifications can far outnumber
+            // replies. Don't materialize them on the stream's receive thread.
+            if(raw==null || !TdUpdates.needed(raw,fileListener!=null)) continue;
             try {
                 JSONObject o=new JSONObject(raw);
                 if(o.optInt("@client_id",id)!=id) continue;
                 Reply callback=pending.remove(o.optLong("@extra"));
                 if(callback!=null) callback.accept(o);
-                if(type(o).equals("updateFile")){
+                String kind=type(o);
+                if(kind.equals("updateFile")){
                     Reply handler=fileListener;
                     if(handler!=null)handler.accept(o.optJSONObject("file"));
-                }else if(type(o).equals("updateChatFolders")){
+                }else if(kind.equals("updateChatFolders")){
                     ui.post(()->publishFolders(o));
-                }else if(type(o).equals("updateAuthorizationState")){
+                }else if(kind.equals("updateAuthorizationState")){
                     JSONObject next=o.optJSONObject("authorization_state");
                     ui.post(()->{state=next; if(listener!=null) listener.accept(next);});
                     if(type(next).equals("authorizationStateClosed")) return;

@@ -35,13 +35,18 @@ public class Main extends Activity {
     private TextView listFooter,folderButton,refresh;
     private boolean waitingForChats;
     private final LinkedHashSet<Long> members=new LinkedHashSet<>();
-    private final Set<Long> listed=new HashSet<>();
+    private final ArrayDeque<Long> unlisted=new ArrayDeque<>();
+    private int pageLeft;
+    private boolean moreChats,retryChats,extending;
+    private final Runnable extendRail=()->{
+        extending=false;
+        if(rail!=null&&pageLeft>0&&!unlisted.isEmpty())appendChats();
+    };
     private VideoFeed feed;
     private ChannelNotice notice;
-    private final ArrayDeque<Runnable> thumbnails=new ArrayDeque<>();
-    private final java.util.concurrent.ExecutorService decoder=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private int fetchingThumbs;
-    HashMap<Long,String> names=new HashMap<>();
+    final ChatTitles names=new ChatTitles((request,reply)->td.send(request,reply));
+    final Covers covers=new Covers(this);
+    private VideoGrid grid;
 
     int px(int n){return Math.round(scale*n);}
     LinearLayout box(boolean horizontal){
@@ -152,7 +157,7 @@ public class Main extends Activity {
             if(rail!=null){
                 settings.close();
                 closeBrowser();
-                names.clear();rail=cards=null;selected=first=null;
+                names.clear();covers.trim();rail=cards=null;selected=first=null;
                 folderButton=refresh=listFooter=title=status=null;
             }
         }
@@ -196,7 +201,15 @@ public class Main extends Activity {
         folderButton.setOnFocusChangeListener((v,f)->FolderPicker.styleButton(this,folderButton,f));
         add(side,folderButton,8);
         rail=box(false);
-        side.addView(scroll(rail),new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView channels=scroll(rail);
+        channels.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+            if(y>oldY&&rail!=null&&!extending&&pageLeft>0&&!unlisted.isEmpty()
+                    &&y+v.getHeight()+px(160)>=rail.getHeight()){
+                extending=true;
+                rail.postOnAnimation(extendRail);
+            }
+        });
+        side.addView(channels,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout head=box(true);title=label("",25,WHITE);title.setSingleLine();
         head.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         refresh=button("Обновить ленту",()->{
@@ -205,7 +218,10 @@ public class Main extends Activity {
         });
         head.addView(refresh);
         main.addView(head,-1,px(44));
-        cards=box(false);main.addView(scroll(cards),new LinearLayout.LayoutParams(-1,0,1));
+        cards=box(false);
+        ScrollView videos=scroll(cards);
+        grid=new VideoGrid(this,videos);
+        main.addView(videos,new LinearLayout.LayoutParams(-1,0,1));
         status=label("",14,colors.muted);status.setSingleLine();main.addView(status,-1,px(24));
         setContentView(root);
         td.folderListener=this::foldersChanged;
@@ -217,8 +233,9 @@ public class Main extends Activity {
         if(notice!=null){notice.close();notice=null;}
         if(picker!=null)picker.dismiss();
         if(chatList!=null){chatList.cancel();chatList=null;}
+        clearChats();
         if(feed!=null){feed.cancel();feed=null;}
-        thumbnails.clear();
+        if(grid!=null){grid.clear();grid=null;}
         if(td!=null)td.folderListener=null;
         generation++;
     }
@@ -250,6 +267,14 @@ public class Main extends Activity {
         if(picker!=null)picker.display(items,false,update==null);
     }
 
+    private void clearChats(){
+        if(rail!=null)rail.removeCallbacks(extendRail);
+        extending=false;
+        unlisted.clear();
+        members.clear();
+        pageLeft=0;
+    }
+
     void openFolder(Folder item){
         if(chatList!=null)chatList.cancel();
         folder=item;
@@ -257,8 +282,7 @@ public class Main extends Activity {
         folderButton.setContentDescription("Папки · "+item.name);
         rail.removeAllViews();
         ((ScrollView)rail.getParent()).scrollTo(0,0);
-        members.clear();
-        listed.clear();
+        clearChats();
         waitingForChats=item.id>0;
         TextView all=source(item.id==0?"Все видео":item.id<0?"Видео архива":"Видео папки",0);
         add(rail,label("КАНАЛЫ И ЧАТЫ",12,colors.muted),15);
@@ -277,7 +301,7 @@ public class Main extends Activity {
 
     private void showChats(ArrayList<Long> ids,boolean more,boolean retry){
         if(isDestroyed())return;
-        members.addAll(ids);
+        for(Long id:ids)if(members.add(id))unlisted.add(id);
         boolean wasWaiting=waitingForChats;
         waitingForChats=false;
         if(wasWaiting&&chat==0){
@@ -285,33 +309,34 @@ public class Main extends Activity {
                 status.setText(retry?"Не удалось загрузить папку":"В этой папке пока нет чатов");
             }else startFeed();
         }
-        appendChats(more,retry);
+        moreChats=more;
+        retryChats=retry;
+        pageLeft=80;
+        appendChats();
     }
 
-    // Only create views for the next screenfuls, even for an all-channels folder.
-    private void appendChats(boolean more,boolean retry){
+    // Keep the 80-chat page and its footer, materializing 12 rows at a time.
+    private void appendChats(){
         boolean focus=listFooter!=null&&listFooter.hasFocus();
         if(listFooter!=null)rail.removeView(listFooter);
         listFooter=null;
         TextView firstAdded=null;
-        int count=0;
-        for(long id:members){
-            if(!listed.add(id))continue;
-            String name=names.get(id);
-            TextView v=source(name==null?"…":name,id);
+        for(int count=0;count<12&&pageLeft>0&&!unlisted.isEmpty();count++){
+            long id=unlisted.remove();
+            pageLeft--;
+            TextView v=source("…",id);
             if(firstAdded==null)firstAdded=v;
-            if(name==null)td.send(q("getChat","chat_id",id),c->{
-                String n=c.optString("title","Чат "+id);
-                if(c.has("title"))names.put(id,n);
+            names.get(id,(name,channel)->{
+                if(rail==null||v.getParent()!=rail)return;
+                String n=name.isEmpty()?"Чат "+id:name;
                 v.setText(n);
                 if(v==selected)title.setText(n);
             });
-            if(++count==80)break;
         }
-        boolean local=listed.size()<members.size();
-        if(local||retry||more){
-            listFooter=button(!local&&retry?"Повторить":"Ещё чаты",()->{
-                if(local)appendChats(more,retry);
+        boolean local=!unlisted.isEmpty();
+        if((local&&pageLeft==0)||(!local&&(retryChats||moreChats))){
+            listFooter=button(!local&&retryChats?"Повторить":"Ещё чаты",()->{
+                if(local){pageLeft=80;appendChats();}
                 else if(folder.id>0)openFolder(folder);
                 else {listFooter.setText("Загрузка…");chatList.next();}
             });
@@ -333,8 +358,7 @@ public class Main extends Activity {
         title.setText(id==0&&folder.id!=0?folder.name:v.getText());
         first=null;
         generation++;
-        thumbnails.clear();
-        cards.removeAllViews();((ScrollView)cards.getParent()).scrollTo(0,0);
+        grid.clear();
         if(waitingForChats){status.setText("Загружаем папку…");return;}
         startFeed();
     }
@@ -351,16 +375,8 @@ public class Main extends Activity {
         feed.next((videos,more,problem)->{
             if(isDestroyed())return;
             boolean focus=previous!=null?previous.hasFocus():selected.hasFocus();
-            LinearLayout row=null;
-            View next=null;
-            int k=0;
-            for(JSONObject m:videos){
-                if(k++%3==0){row=box(true);add(cards,row,10);}
-                View tile=tile(m,m.optJSONObject("content"),VideoFeed.key(m));
-                row.addView(tile,px(228),px(181));
-                if(first==null)first=tile;
-                if(next==null)next=tile;
-            }
+            View next=grid.append(videos);
+            if(first==null)first=next;
             if(more){
                 TextView b=button(problem==null?"Ещё видео":"Повторить",()->{});
                 b.setOnClickListener(v->fetch(b));
@@ -381,86 +397,18 @@ public class Main extends Activity {
         });
     }
 
-    private void queueThumbnail(ImageView image,int id){
-        int gen=generation;
-        thumbnails.add(()->{
-            fetchingThumbs++;
-            td.send(q("downloadFile","file_id",id,"priority",2,"synchronous",true),f->{
-                fetchingThumbs--;
-                JSONObject loc=f.optJSONObject("local");
-                if(gen==generation&&loc!=null&&!isDestroyed()){
-                    String path=loc.optString("path");
-                    decoder.execute(()->{
-                        BitmapFactory.Options opts=new BitmapFactory.Options();
-                        opts.inPreferredConfig=Bitmap.Config.RGB_565;
-                        Bitmap bitmap=BitmapFactory.decodeFile(path,opts);
-                        runOnUiThread(()->{
-                            if(gen==generation&&!isDestroyed())image.setImageBitmap(bitmap);
-                        });
-                    });
-                }
-                loadThumbnails();
-            });
-        });
-        loadThumbnails();
-    }
-
-    void loadThumbnails(){
-        while(player==null&&fetchingThumbs<3&&!thumbnails.isEmpty())
-            thumbnails.remove().run();
+    void openPlayer(Video video,String source,View tile){
+        player=new Player(this,video,source,tile);
+        if(notice!=null)notice.visibility();
+        player.open();
     }
 
     void playerClosed(){
-        if(isDestroyed()||isFinishing())return;
+        if(isDestroyed()||isFinishing()||grid==null)return;
         if(notice!=null)notice.visibility();
         if(folder.id>0&&td.folders!=null&&Folder.find(Folder.menu(td.folders),folder.id)==null)
             openFolder(Folder.MAIN);
-        loadThumbnails();
-    }
-    View tile(JSONObject m,JSONObject content,String key){
-        JSONObject video=content.optJSONObject("video"), file=video.optJSONObject("video");
-        JSONObject cap=content.optJSONObject("caption");
-        String raw=cap==null?"":cap.optString("text").trim();
-        String name=raw.isEmpty()?video.optString("file_name"):raw.split("\n")[0];
-        if(name.isEmpty())name="Видео";
-        final String caption=name;
-        LinearLayout tile=box(false);pad(tile,6,6);tile.setFocusable(true);
-        tile.setOnFocusChangeListener((v,f)->{
-            GradientDrawable g=bg(f?colors.panel:colors.bg,12);if(f)g.setStroke(px(2),colors.accent);v.setBackground(g);
-        });
-        FrameLayout cover=new FrameLayout(this);cover.setBackground(bg(colors.surface,8));cover.setClipToOutline(true);
-        tile.addView(cover,-1,px(121));
-        TextView play=label("▶",24,colors.muted);play.setGravity(Gravity.CENTER);cover.addView(play);
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);cover.addView(image);
-        JSONObject thumb=video.optJSONObject("thumbnail");
-        if(thumb!=null&&thumb.optJSONObject("file")!=null){
-            queueThumbnail(image,thumb.optJSONObject("file").optInt("id"));
-        }
-        TextView duration=label(Playback.time(video.optInt("duration")*1000),12,WHITE);
-        duration.setBackground(bg(0xcc080808,4));pad(duration,5,2);
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.RIGHT);
-        p.setMargins(0,0,px(6),px(6));cover.addView(duration,p);
-        TextView t=label(caption,15,WHITE);t.setSingleLine();add(tile,t,6);
-        long from=m.optLong("chat_id");
-        String date=android.text.format.DateFormat.format("dd.MM.yy",m.optLong("date")*1000).toString();
-        TextView sub=label(date,12,colors.muted);sub.setSingleLine();add(tile,sub,3);
-        String channel=names.get(from);
-        if(channel!=null&&!channel.isEmpty())sub.setText(channel+"  ·  "+date);
-        else td.send(q("getChat","chat_id",from),c->{
-            if(c.has("title")){
-                names.put(from,c.optString("title"));
-                sub.setText(c.optString("title")+"  ·  "+date);
-            }
-        });
-        tile.setOnClickListener(v->{
-            if(file==null||file.optLong("size")<=0){toast("Размер видео неизвестен");return;}
-            if(player==null){
-                player=new Player(this,file,caption,sub.getText().toString(),video.optInt("duration"),key,tile);
-                if(notice!=null)notice.visibility();
-                player.open();
-            }
-        });
-        return tile;
+        covers.pump();
     }
     public boolean dispatchKeyEvent(KeyEvent e){
         if(player!=null&&player.key(e))return true;
@@ -507,15 +455,20 @@ public class Main extends Activity {
         new AlertDialog.Builder(this).setTitle("Закрыть nvghTV?").setNegativeButton("Остаться",null)
             .setPositiveButton("Выйти",(d,i)->finish()).show();
     }
-    protected void onPause(){if(player!=null)player.pause();super.onPause();}
-    protected void onResume(){super.onResume();updater.resume();}
+    protected void onPause(){covers.pause(true);if(player!=null)player.pause();super.onPause();}
+    protected void onResume(){super.onResume();covers.pause(false);updater.resume();}
+    public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_RUNNING_LOW)covers.trim();
+    }
     protected void onDestroy(){
         login.forgetQr();
         settings.close();
         updater.destroy();
         closeBrowser();
         if(player!=null)player.stop();
-        decoder.shutdownNow();
+        names.clear();
+        covers.close();
         if(td==Td.instance)td.listener=null;
         super.onDestroy();
     }

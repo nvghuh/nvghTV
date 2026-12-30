@@ -36,6 +36,10 @@ public class ReleaseTest {
             assert Release.parse(json,installed).code==10100;
         }
         assert Release.parse(json,10100)==null;
+        file.put("browser_download_url",Release.PAGE+"/download/v1.1.1/nvghTV.apk");
+        json.put("tag_name","v1.1.1");
+        assert Release.parse(json,10100).code==10101;
+        assert Release.parse(json,10101)==null;
         json.put("tag_name","v1.1.2");
         file.put("browser_download_url",address);
         ByteArrayOutputStream data=new ByteArrayOutputStream();

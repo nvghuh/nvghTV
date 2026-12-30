@@ -1,11 +1,11 @@
 package tv.nvgh;
 
-import java.util.Locale;
-
 final class Playback {
     static String time(int ms) {
         int n = Math.max(0, ms / 1000);
-        return (n >= 3600 ? n/3600 + ":" : "") + String.format(Locale.ROOT, "%02d:%02d", n/60%60, n%60);
+        int minutes = n/60%60, seconds = n%60;
+        return (n >= 3600 ? n/3600 + ":" : "") + (minutes < 10 ? "0" : "") + minutes
+                + (seconds < 10 ? ":0" : ":") + seconds;
     }
 
     static int skip(int current, int delta, int duration) {

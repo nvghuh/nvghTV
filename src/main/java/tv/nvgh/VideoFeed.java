@@ -13,7 +13,7 @@ import static tv.nvgh.Td.q;
 /** One instance per selection. All callbacks and state changes run on the UI thread. */
 final class VideoFeed {
     interface Sender { void send(JSONObject query, Td.Reply reply); }
-    interface Page { void show(List<JSONObject> videos, boolean more, String problem); }
+    interface Page { void show(List<Video> videos, boolean more, String problem); }
 
     private static final int PAGE = 18, MERGE_LIMIT = 8, MAX_PARALLEL = 3;
     private static final int SCANS_PER_PAGE = 3;
@@ -22,7 +22,7 @@ final class VideoFeed {
     private final Set<Long> members = new HashSet<>();
     private final Set<String> seen = new HashSet<>();
     private final ArrayList<Cursor> cursors = new ArrayList<>();
-    private final ArrayDeque<JSONObject> buffer = new ArrayDeque<>();
+    private final ArrayDeque<Video> buffer = new ArrayDeque<>();
     private String offset = "";
     private boolean end, cancelled;
     private int inflight, scans;
@@ -31,7 +31,7 @@ final class VideoFeed {
 
     private static final class Cursor {
         final long chat;
-        final ArrayDeque<JSONObject> videos = new ArrayDeque<>();
+        final ArrayDeque<Video> videos = new ArrayDeque<>();
         long from;
         boolean end, loading, tried;
         Cursor(long chat) { this.chat = chat; }
@@ -63,9 +63,7 @@ final class VideoFeed {
         else fillHeads();
     }
 
-    static String key(JSONObject m) { return m.optLong("chat_id") + "_" + m.optLong("id"); }
-
-    private void collect(JSONArray messages, long chat, ArrayDeque<JSONObject> into) {
+    private void collect(JSONArray messages, long chat, ArrayDeque<Video> into) {
         for (int i = 0; i < messages.length(); i++) {
             JSONObject m = messages.optJSONObject(i);
             if (m == null) continue;
@@ -73,13 +71,14 @@ final class VideoFeed {
             if (chat != 0 && from != chat) continue;
             if (folder.id > 0 && chat == 0 && !members.contains(from)) continue;
             JSONObject c = m.optJSONObject("content");
-            if (c == null || c.optJSONObject("video") == null || !seen.add(key(m))) continue;
-            into.add(m);
+            if (c == null || c.optJSONObject("video") == null) continue;
+            Video video = new Video(m, c);
+            if (seen.add(video.key())) into.add(video);
         }
     }
 
     private void deliver(boolean more) {
-        List<JSONObject> items = new ArrayList<>();
+        List<Video> items = new ArrayList<>(PAGE);
         while (!buffer.isEmpty() && items.size() < PAGE) items.add(buffer.remove());
         Page callback = page;
         page = null;
@@ -145,11 +144,10 @@ final class VideoFeed {
         if (inflight == 0) merge();
     }
 
-    private static boolean newer(JSONObject left, JSONObject right) {
-        int date = Integer.compare(left.optInt("date"), right.optInt("date"));
+    private static boolean newer(Video left, Video right) {
+        int date = Integer.compare(left.date, right.date);
         if (date != 0) return date > 0;
-        long a = left.optLong("chat_id"), b = right.optLong("chat_id");
-        return a == b ? left.optLong("id") > right.optLong("id") : a > b;
+        return left.chat == right.chat ? left.message > right.message : left.chat > right.chat;
     }
 
     private void merge() {

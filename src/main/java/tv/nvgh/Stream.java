@@ -7,8 +7,8 @@ import java.util.TreeMap;
 import org.json.JSONObject;
 import static tv.nvgh.Td.q;
 
-/** A single TDLib download at a time, kept ahead of the decoder. No video byte
- * arrays are retained in the Java heap. TDLib owns the sparse file on disk. */
+/** A single TDLib download at a time, kept ahead of the decoder.
+ * TDLib owns the sparse file on disk. StreamFile holds at most 64 KiB. */
 final class Stream extends MediaDataSource {
     private static final long ALIGN = 512 * 1024, MIB = 1024 * 1024;
     private static final long TIMEOUT_MS = 40000;
@@ -19,8 +19,9 @@ final class Stream extends MediaDataSource {
     private final TreeMap<Long,Long> available = new TreeMap<>();
     private boolean closed;
     private String path = "";
-    private RandomAccessFile input;
-    private long position, requestId, serial, start, end, filePointer;
+    private StreamFile input;
+    private long position, requestId, serial, start, end;
+    private long rangeStart, rangeEnd;
     private int failures;
     private volatile long buffered;
 
@@ -37,11 +38,16 @@ final class Stream extends MediaDataSource {
     float bufferedFraction() { return size > 0 ? (float)buffered/size : 0; }
 
     private long validUntil(long offset) {
+        if (offset >= rangeStart && offset < rangeEnd) return rangeEnd;
         Map.Entry<Long,Long> range = available.floorEntry(offset);
-        return range == null ? offset : Math.max(offset, range.getValue());
+        if (range == null || range.getValue() <= offset) return offset;
+        rangeStart = range.getKey();
+        rangeEnd = range.getValue();
+        return rangeEnd;
     }
 
     private void mark(long first, long last) {
+        if (first >= rangeStart && last <= rangeEnd) return;
         Map.Entry<Long,Long> previous = available.floorEntry(first);
         if (previous != null && previous.getValue() >= first) {
             first = previous.getKey();
@@ -53,6 +59,8 @@ final class Stream extends MediaDataSource {
             available.remove(next.getKey());
         }
         available.put(first, last);
+        rangeStart = first;
+        rangeEnd = last;
     }
 
     // downloaded_size can include holes after seeks. Only a continuous prefix
@@ -123,11 +131,10 @@ final class Stream extends MediaDataSource {
             }
         }
         if (closed) return -1;
-        if (input == null) input = new RandomAccessFile(path, "r");
-        if (filePointer != pos) input.seek(pos);
-        int n = input.read(buf, off, (int)Math.min(len, validUntil(pos)-pos));
+        if (input == null) input = new StreamFile(new RandomAccessFile(path, "r"));
+        int n = input.read(pos, buf, off, len, validUntil(pos));
         if (n <= 0) throw new EOFException("Incomplete video range");
-        filePointer = position = pos + n;
+        position = pos + n;
         pump();
         return n;
     }
