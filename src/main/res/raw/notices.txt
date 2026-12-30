@@ -11,6 +11,10 @@ OpenSSL 3.5.9 — Apache License 2.0
 Copyright The OpenSSL Project Authors
 https://github.com/openssl/openssl/tree/openssl-3.5.9
 
+ZXing Core 3.5.0 — Apache License 2.0
+Copyright ZXing authors
+https://github.com/zxing/zxing/tree/zxing-3.5.0
+
 Boost Software License - Version 1.0 - August 17th, 2003
 
 Permission is hereby granted, free of charge, to any person or organization
@@ -237,5 +241,4 @@ DEALINGS IN THE SOFTWARE.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
 
